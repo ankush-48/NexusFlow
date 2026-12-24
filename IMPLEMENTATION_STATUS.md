@@ -6,8 +6,8 @@
 | --- | --- |
 | Workspace UI | Original dark and light themes, project board, list and timeline, task boards, calendar, mobile navigation, command palette and responsive analytics |
 | Identity | Registration, email verification, password reset, login, logout, scoped session revocation and rotating HttpOnly sessions |
-| Multi-tenancy | Organization switching, tenant and role enforcement in both services, invitation links, departments, teams, profiles and role management |
-| Projects and tasks | Owners, dates, statuses, priorities, archives, milestone tracking, optimistic drag-and-drop, version-checked writes, transactional bulk actions, comments, subtasks, dependency cycle checks, labels, history and task attachments |
+| Multi-tenancy | Organization switching, tenant and role enforcement in both services, invitation links, member removal, departments, teams, profiles and role management |
+| Projects and tasks | Owners, dates, statuses, priorities, archives, milestone tracking, optimistic drag-and-drop, version-checked writes, transactional bulk actions, comments, subtasks, dependency cycle checks, labels, history, task attachments and role-checked deletion |
 | Collaboration | Workspace and project channels, direct and group conversations, message edits and deletes, reactions, receipts, unread counts, search, typing and Socket.IO presence |
 | Workflows | Trigger, priority condition and notification action builder, completion and overdue events, deadline reminders, durable execution history and retries |
 | Notifications | In-app delivery and read state, links to source projects, and email opt-in through the workflow worker |
@@ -32,7 +32,7 @@
 
 - GitHub Actions verified Linux container startup, live integration, Grafana readiness and Prometheus scrapes. The AWS template passed `terraform validate`. Hosted deployment and multi-host failover remain unverified.
 - Stripe signature validation was tested with signed fixtures. A hosted checkout, customer portal session and provider invoice retrieval require Stripe test credentials. The invoice history shows mock invoices. Billing and usage metering are limited to plan quotas.
-- Project and analytics snapshots currently cap task results at 2,000 and project results at 500. An installation with large tenants needs server-side report aggregation and cursor-based browsing. Application read caching is in the browser query layer.
+- The snapshot returns the first 1,000 tasks and the browser follows a cursor for the rest, so reports cover every task. Very large tenants still need server-side report aggregation and on-demand browsing. Project results are capped at 500, the largest plan limit. Application read caching is in the browser query layer.
 - The workflow builder supports a trigger, one priority condition, and one notification action. Arbitrary branching, an administrative retry UI, and automatic project completion actions are pending. Failed jobs can be inspected in the job queue and dead-letter topic.
 - Task uploads support PNG, JPG, PDF and UTF-8 text. Message attachments and a dedicated malware scanning pipeline are pending.
 - OAuth sign-in, fine-grained custom permission definitions, and high-availability Kafka and Redis deployment remain future work.

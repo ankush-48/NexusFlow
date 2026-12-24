@@ -129,20 +129,9 @@ Run `npm run test:integration` against a disposable live stack configured with `
 
 [Benchmark results and reproduction commands](docs/benchmarks.md) · [Known limits and verification scope](IMPLEMENTATION_STATUS.md)
 
-## AWS and source publishing
+## AWS
 
 The Terraform configuration defines an HTTPS ALB, an EC2 target, private RDS subnets, and an encrypted private S3 bucket. The AWS Compose override uses managed PostgreSQL and S3 while running application services, Kafka, and Redis on the instance. See the [AWS runbook](docs/aws.md) for configuration and release steps.
-
-To publish the code, initialize Git from the extracted project root, commit the source, and push it to a repository you own. Review the staged files before committing. Environment files and runtime state are ignored.
-
-```bash
-git init -b main
-git add .
-git status --short
-git commit -m "Add NexusFlow workspace platform"
-git remote add origin YOUR_REPOSITORY_URL
-git push -u origin main
-```
 
 ## Attribution
 
