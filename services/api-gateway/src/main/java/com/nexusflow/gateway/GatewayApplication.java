@@ -14,6 +14,8 @@ import org.springframework.core.annotation.Order;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.*;
+import org.springframework.http.server.PathContainer;
+import org.springframework.http.server.RequestPath;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.reactive.CorsWebFilter;
 import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource;
@@ -64,7 +66,7 @@ public class GatewayApplication {
                              @Value("${nexus.trust-ingress-ip}") boolean trustIngress) {
         return (exchange,chain)->{
             var request=exchange.getRequest();
-            String path=request.getPath().value();
+            String path=matchPath(request.getPath());
             String correlation=UUID.randomUUID().toString();
             exchange.getResponse().getHeaders().set("X-Correlation-ID",correlation);
             if (!path.startsWith("/api/")) return chain.filter(exchange);
@@ -85,6 +87,14 @@ public class GatewayApplication {
                 .flatMap(count->count<0 ? problem(exchange,503,"Request throttling is temporarily unavailable.")
                     : count>(credentialAttempt?30:600)?problem(exchange,429,"Too many requests. Try again shortly."):chain.filter(traced));
         };
+    }
+
+    // Routes match decoded path segments, so the policy checks must compare the same form.
+    static String matchPath(RequestPath requestPath) {
+        var path=new StringBuilder();
+        for (var element:requestPath.pathWithinApplication().elements())
+            path.append(element instanceof PathContainer.PathSegment segment?segment.valueToMatch():element.value());
+        return path.toString();
     }
 
     static String clientAddress(InetSocketAddress remote,List<String> ingressAddresses,boolean trustIngress) {
