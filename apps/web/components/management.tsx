@@ -23,6 +23,7 @@ import {
   type Snapshot,
 } from "../lib/model";
 import {
+  ConfirmButton,
   Avatar,
   Empty,
   errorText,
@@ -100,6 +101,15 @@ export function Team({
       notify(errorText(error), true);
     }
   }
+  async function removeMember(id: string) {
+    try {
+      await request("orgs/" + org.id + "/members/" + id, "DELETE");
+      await refresh();
+      notify("Member removed");
+    } catch (error) {
+      notify(errorText(error), true);
+    }
+  }
   async function revoke(id: string) {
     try {
       await request(path + "/" + id, "DELETE");
@@ -154,6 +164,7 @@ export function Team({
               <th>Name</th>
               <th>Email</th>
               <th>Role</th>
+              {admin && <th>Access</th>}
             </tr>
           </thead>
           <tbody>
@@ -193,6 +204,20 @@ export function Team({
                     person.role
                   )}
                 </td>
+                {admin && (
+                  <td>
+                    {user.id !== person.id &&
+                      person.role !== "Owner" &&
+                      (org.role === "Owner" || person.role !== "Admin") && (
+                        <ConfirmButton
+                          label="Remove"
+                          name={"Remove " + person.name}
+                          confirmLabel="Confirm removal"
+                          action={() => removeMember(person.id)}
+                        />
+                      )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

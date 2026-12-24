@@ -535,6 +535,13 @@ tr:last-child td {
   gap: 8px;
   margin: 8px 0 0;
 }
+.button.danger {
+  color: #ef6b73;
+  border-color: #ef6b73;
+}
+.form-actions .delete-action {
+  margin-right: auto;
+}
 .form-error {
   color: #ff9ca8;
   font-size: 0.9rem;

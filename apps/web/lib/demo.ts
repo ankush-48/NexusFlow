@@ -200,6 +200,74 @@ function saveItem<T extends { id: string }>(
   return item;
 }
 
+function removeTasks(org: DemoOrg, ids: Set<string>) {
+  org.tasks = org.tasks.filter((task) => !ids.has(task.id));
+  for (const taskId of ids) {
+    delete org.comments[taskId];
+    delete org.details?.[taskId];
+  }
+  for (const details of Object.values(org.details ?? {}))
+    details.dependencies = details.dependencies.filter(
+      (item) => !ids.has(item.id),
+    );
+}
+
+// Returns false when the path is not a deletion this function handles.
+function remove(org: DemoOrg, userId: string, segments: string[]) {
+  const [, , collection, itemId, child, childId] = segments;
+  if (!itemId) return false;
+  if (collection === "projects" && !child) {
+    const project = org.projects.find((item) => item.id === itemId);
+    if (!project) throw new ApiError("Project could not be found.", 404);
+    removeTasks(
+      org,
+      new Set(
+        org.tasks
+          .filter((task) => task.projectId === itemId)
+          .map((task) => task.id),
+      ),
+    );
+    org.projects = org.projects.filter((item) => item.id !== itemId);
+    delete org.milestones?.[itemId];
+    record(org, "project.deleted", project.title);
+  } else if (collection === "tasks" && child === "comments" && childId) {
+    org.comments[itemId] = (org.comments[itemId] ?? []).filter(
+      (item) => item.id !== childId,
+    );
+  } else if (collection === "tasks" && !child) {
+    const task = org.tasks.find((item) => item.id === itemId);
+    if (!task) throw new ApiError("Task could not be found.", 404);
+    removeTasks(org, new Set([itemId]));
+    record(org, "task.deleted", task.title);
+  } else if (collection === "rules") {
+    const rule = org.rules.find((item) => item.id === itemId);
+    if (!rule) throw new ApiError("Workflow could not be found.", 404);
+    org.rules = org.rules.filter((item) => item.id !== itemId);
+    org.executions = org.executions.filter((item) => item.ruleId !== itemId);
+    record(org, "workflow.deleted", rule.title);
+  } else if (collection === "members") {
+    const member = org.team.find((person) => person.id === itemId);
+    if (!member) throw new ApiError("Member could not be found.", 404);
+    if (member.id === userId || member.role === "Owner")
+      throw new ApiError("This member cannot be removed.", 403);
+    org.team = org.team.filter((person) => person.id !== itemId);
+    org.tasks = org.tasks.map((task) =>
+      task.assignee === itemId
+        ? { ...task, assignee: null, version: task.version + 1 }
+        : task,
+    );
+    org.projects = org.projects.map((project) =>
+      project.owner === itemId ? { ...project, owner: null } : project,
+    );
+    for (const team of org.directory?.teams ?? [])
+      team.memberIds = JSON.stringify(
+        (JSON.parse(team.memberIds) as string[]).filter((id) => id !== itemId),
+      );
+    record(org, "member.removed", member.name);
+  } else return false;
+  return true;
+}
+
 export async function demoApi<T>(
   path: string,
   method = "GET",
@@ -232,6 +300,13 @@ export async function demoApi<T>(
   } else if (path === "auth/profile" && method === "PATCH") {
     state.user.name = String(payload.name);
     result = state.user;
+  } else if (
+    method === "DELETE" &&
+    base === "orgs" &&
+    org &&
+    remove(org, state.user.id, route.split("/"))
+  ) {
+    result = null;
   } else if ((base === "orgs" || base === "collab") && org && organization) {
     if (collection === "snapshot") {
       const projects = org.projects.map((project) => {
@@ -293,6 +368,7 @@ export async function demoApi<T>(
       if (method === "POST")
         comments.push({
           id: id(),
+          authorId: state.user.id,
           name: state.user.name,
           body: String(payload.body),
           createdAt: timestamp(),

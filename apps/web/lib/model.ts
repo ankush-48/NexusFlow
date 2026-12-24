@@ -126,6 +126,7 @@ export type Snapshot = {
   audit: Audit[];
   invoices: Invoice[];
   teams?: string[];
+  tasksCursor?: string | null;
 };
 export type Invitation = {
   id: string;
@@ -135,6 +136,7 @@ export type Invitation = {
 };
 export type Comment = {
   id: string;
+  authorId?: string;
   name: string;
   body: string;
   createdAt: string;

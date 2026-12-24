@@ -16,6 +16,7 @@ describe('event validation',()=>{
     expect(deliveriesSchema.safeParse([{id:uuid,userId:uuid,title:'Done'}]).success).toBe(true);
     expect(deliveriesSchema.safeParse([{id:uuid,userId:'',title:'Done'}]).success).toBe(false);
     expect(taskChanged('task.completed')).toBe(true);
+    for (const type of ['task.deleted','project.deleted','member.removed']) expect(taskChanged(type)).toBe(true);
     expect(taskChanged('subscription.updated')).toBe(false);
   });
 });

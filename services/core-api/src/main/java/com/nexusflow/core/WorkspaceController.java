@@ -18,6 +18,9 @@ class WorkspaceController {
     record Plan(@Pattern(regexp="Free|Professional|Enterprise") @NotNull String plan) {}
     record Invite(@NotBlank @Email @Size(max=254) String email,@NotNull @Pattern(regexp="Admin|Project Manager|Member|Viewer") String role) {}
     record Token(@NotBlank @Size(max=100) String token) {}
+    record TaskPage(List<Map<String,Object>> rows,String nextCursor) {}
+    private static final int TASK_PAGE=1000;
+    private static final java.util.regex.Pattern CURSOR=java.util.regex.Pattern.compile("([0-9]{1,18})_([0-9a-fA-F-]{36})");
     record Role(@NotNull @Pattern(regexp="Admin|Project Manager|Member|Viewer") String role) {}
     private final JdbcTemplate db;
     private final Tenants tenants;
@@ -62,16 +65,12 @@ class WorkspaceController {
                 FROM tasks t WHERE t.org_id=p.org_id AND t.project_id=p.id),0) AS progress
             FROM projects p WHERE p.org_id=? ORDER BY p.created_at,p.id LIMIT 500
             """,org);
-        var tasks=db.queryForList("""
-            SELECT id,project_id AS "projectId",title,description,status,priority,due_date AS "dueDate",assignee,version,
-              updated_at AS "updatedAt", created_at AS "createdAt", completed_at AS "completedAt"
-            FROM tasks WHERE org_id=? ORDER BY updated_at DESC,id LIMIT 2000
-            """,org);
+        var tasks=readTasks(org,null,TASK_PAGE);
         var team=db.queryForList("""
             SELECT u.id,u.name,u.email,m.role FROM memberships m JOIN users u ON u.id=m.user_id
             WHERE m.org_id=? ORDER BY u.name LIMIT 1000
             """,org);
-        var rules=db.queryForList("SELECT id,title,trigger,priority,message,active FROM workflow_rules WHERE org_id=? ORDER BY title LIMIT 100",org);
+        var rules=db.queryForList("SELECT id,title,trigger,priority,message,active FROM workflow_rules WHERE org_id=? ORDER BY title LIMIT 250",org);
         var audit=Tenants.ADMIN.contains(role)?db.queryForList("""
             SELECT id,action,target,created_at AS "createdAt" FROM audit_logs WHERE org_id=? ORDER BY created_at DESC LIMIT 100
             """,org):List.of();
@@ -79,7 +78,82 @@ class WorkspaceController {
             SELECT id,plan,amount,created_at AS "createdAt" FROM invoices WHERE org_id=? ORDER BY created_at DESC LIMIT 100
             """,org):List.of();
         var teams=db.queryForList("SELECT name FROM teams WHERE org_id=? ORDER BY name LIMIT 100",String.class,org);
-        return Map.of("projects",projects,"tasks",tasks,"team",team,"rules",rules,"audit",audit,"invoices",invoices,"teams",teams);
+        var result=new LinkedHashMap<String,Object>();
+        result.put("projects",projects);
+        result.put("tasks",tasks.rows());
+        result.put("tasksCursor",tasks.nextCursor());
+        result.put("team",team);
+        result.put("rules",rules);
+        result.put("audit",audit);
+        result.put("invoices",invoices);
+        result.put("teams",teams);
+        return result;
+    }
+
+    @GetMapping("/{org}/tasks")
+    @Transactional(readOnly=true)
+    Map<String,Object> tasks(@PathVariable UUID org,@AuthenticationPrincipal Sessions.User user,
+            @RequestParam(required=false) String cursor,@RequestParam(defaultValue="1000") int limit) {
+        tenants.require(org,user);
+        var page=readTasks(org,cursor,Math.max(1,Math.min(limit,TASK_PAGE)));
+        var result=new LinkedHashMap<String,Object>();
+        result.put("tasks",page.rows());
+        result.put("nextCursor",page.nextCursor());
+        return result;
+    }
+
+    // Keyset paging over (updated_at, id). The cursor is the last row's microsecond timestamp and id.
+    private TaskPage readTasks(UUID org,String cursor,int limit) {
+        var args=new ArrayList<Object>();
+        args.add(org);
+        String after="";
+        if (cursor!=null) {
+            var parts=CURSOR.matcher(cursor);
+            if (!parts.matches()) throw status(HttpStatus.BAD_REQUEST,"Invalid task cursor.");
+            long micros=Long.parseLong(parts.group(1));
+            after="""
+                 AND (updated_at < timestamptz 'epoch' + ? * interval '1 microsecond'
+                   OR (updated_at = timestamptz 'epoch' + ? * interval '1 microsecond' AND id > ?))
+                """;
+            args.add(micros);
+            args.add(micros);
+            args.add(UUID.fromString(parts.group(2)));
+        }
+        args.add(limit+1);
+        List<Map<String,Object>> rows=db.queryForList("""
+            SELECT id,project_id AS "projectId",title,description,status,priority,due_date AS "dueDate",assignee,version,
+              updated_at AS "updatedAt", created_at AS "createdAt", completed_at AS "completedAt",
+              (extract(epoch from updated_at)*1000000)::bigint AS "cursorTime"
+            FROM tasks WHERE org_id=?
+            """+after+" ORDER BY updated_at DESC,id LIMIT ?",args.toArray());
+        String next=null;
+        if (rows.size()>limit) {
+            rows=rows.subList(0,limit);
+            var last=rows.get(limit-1);
+            next=last.get("cursorTime")+"_"+last.get("id");
+        }
+        rows.forEach(row->row.remove("cursorTime"));
+        return new TaskPage(rows,next);
+    }
+
+    @DeleteMapping("/{org}/members/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
+    void removeMember(@PathVariable UUID org,@PathVariable UUID id,@AuthenticationPrincipal Sessions.User user) {
+        tenants.require(org,user,Tenants.ADMIN);
+        db.queryForObject("SELECT id FROM organizations WHERE id=? FOR UPDATE",UUID.class,org);
+        String actor=tenants.require(org,user);
+        var target=db.queryForList("SELECT m.role,u.name FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.org_id=? AND m.user_id=?",org,id)
+            .stream().findFirst().orElseThrow(()->status(HttpStatus.NOT_FOUND,"Member could not be found."));
+        String role=(String)target.get("role");
+        if (id.equals(user.id()) || "Owner".equals(role) || ("Admin".equals(role) && !"Owner".equals(actor)))
+            throw status(HttpStatus.FORBIDDEN,"This member cannot be removed.");
+        db.update("UPDATE projects SET owner=NULL WHERE org_id=? AND owner=?",org,id);
+        db.update("UPDATE tasks SET assignee=NULL,version=version+1,updated_at=now() WHERE org_id=? AND assignee=?",org,id);
+        db.update("DELETE FROM memberships WHERE org_id=? AND user_id=?",org,id);
+        String name=(String)target.get("name");
+        tenants.audit(org,user.id(),"member.removed",name);
+        events.add(org,"member.removed",Map.of("actorId",user.id(),"title",name));
     }
 
     @PatchMapping("/{org}/settings")

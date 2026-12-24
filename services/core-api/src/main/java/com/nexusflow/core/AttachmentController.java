@@ -29,7 +29,7 @@ class AttachmentController {
     Map<String,Object> list(@PathVariable UUID org,@PathVariable UUID task,@AuthenticationPrincipal Sessions.User user) {
         authorize(org,task,user,false);
         return Map.of("configured",objects.configured(),"files",db.queryForList("""
-            SELECT id,name,size_bytes AS "size",created_at AS "createdAt" FROM attachments WHERE org_id=? AND task_id=? ORDER BY created_at DESC LIMIT 100
+            SELECT id,name,uploader,size_bytes AS "size",created_at AS "createdAt" FROM attachments WHERE org_id=? AND task_id=? ORDER BY created_at DESC LIMIT 100
             """,org,task));
     }
 
@@ -71,6 +71,19 @@ class AttachmentController {
         } catch (SdkException error) {throw status(HttpStatus.SERVICE_UNAVAILABLE,"Object storage is temporarily unavailable.");}
     }
 
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void remove(@PathVariable UUID org,@PathVariable UUID task,@PathVariable UUID id,@AuthenticationPrincipal Sessions.User user) {
+        authorize(org,task,user,true);
+        UUID uploader=db.query("SELECT uploader FROM attachments WHERE org_id=? AND task_id=? AND id=?",
+            (row,i)->row.getObject(1,UUID.class),org,task,id)
+            .stream().findFirst().orElseThrow(()->status(HttpStatus.NOT_FOUND,"Attachment could not be found."));
+        if (!uploader.equals(user.id())) tenants.require(org,user,Tenants.MANAGE);
+        db.update("DELETE FROM attachments WHERE org_id=? AND task_id=? AND id=?",org,task,id);
+        tenants.audit(org,user.id(),"attachment.deleted",id.toString());
+        objects.discard(key(org,task,id));
+    }
+
     static String mediaType(String name,byte[] bytes) {
         String lower=name.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".png") && starts(bytes,new byte[]{(byte)0x89,80,78,71,13,10,26,10})) return "image/png";
@@ -94,5 +107,5 @@ class AttachmentController {
         if (!tasks.existsByIdAndOrgId(task,org)) throw status(HttpStatus.NOT_FOUND,"Task could not be found.");
     }
 
-    private static String key(UUID org,UUID task,UUID id) {return "objects/"+org+"/tasks/"+task+"/"+id;}
+    static String key(UUID org,UUID task,UUID id) {return "objects/"+org+"/tasks/"+task+"/"+id;}
 }

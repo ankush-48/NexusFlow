@@ -108,7 +108,7 @@ class WorkController {
         tenants.require(org,user);
         requireTask(org,id);
         return db.queryForList("""
-            SELECT c.id,u.name,c.body,c.created_at AS "createdAt" FROM comments c JOIN users u ON u.id=c.author_id
+            SELECT c.id,c.author_id AS "authorId",u.name,c.body,c.created_at AS "createdAt" FROM comments c JOIN users u ON u.id=c.author_id
             WHERE c.org_id=? AND c.task_id=? ORDER BY c.created_at,c.id LIMIT 200
             """,org,id);
     }

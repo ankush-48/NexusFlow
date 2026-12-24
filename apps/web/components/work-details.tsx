@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { History, Link2, ListChecks, Tag, X } from "lucide-react";
 import { formatDate, type Task } from "../lib/model";
-import { Empty, errorText, Field, type Request } from "./common";
+import { ConfirmButton, Empty, errorText, Field, type Request } from "./common";
 import { Button } from "./ui/button";
 
 export type ChecklistItem = { id: string; title: string; done: boolean };
@@ -382,16 +382,26 @@ export function Milestones({
 
 type AttachmentList = {
   configured: boolean;
-  files: { id: string; name: string; size: number; createdAt: string }[];
+  files: {
+    id: string;
+    name: string;
+    uploader: string;
+    size: number;
+    createdAt: string;
+  }[];
 };
 export function Attachments({
   path,
   request,
   manage,
+  userId,
+  moderate,
 }: {
   path: string;
   request: Request;
   manage: boolean;
+  userId: string;
+  moderate: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -401,6 +411,15 @@ export function Attachments({
     queryFn: () => request<AttachmentList>(path),
     enabled: open,
   });
+  async function remove(id: string) {
+    setFailure("");
+    try {
+      await request(path + "/" + id, "DELETE");
+      await files.refetch();
+    } catch (error) {
+      setFailure(errorText(error));
+    }
+  }
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -436,15 +455,22 @@ export function Attachments({
             <p className="form-error">{errorText(files.error)}</p>
           )}
           {files.data?.files.map((file) => (
-            <a
-              className="record"
-              key={file.id}
-              href={"/api/" + path + "/" + file.id}
-              download
-            >
-              <div>{file.name}</div>
+            <div className="record" key={file.id}>
+              <div>
+                <a href={"/api/" + path + "/" + file.id} download>
+                  {file.name}
+                </a>
+              </div>
               <small>{Math.max(1, Math.ceil(file.size / 1024))} KB</small>
-            </a>
+              {manage && (moderate || file.uploader === userId) && (
+                <ConfirmButton
+                  label="Delete"
+                  name={"Delete " + file.name}
+                  confirmLabel="Confirm"
+                  action={() => remove(file.id)}
+                />
+              )}
+            </div>
           ))}
           {files.data?.configured === false && (
             <p className="muted">

@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { demoApi } from "../lib/demo";
+import { loadSnapshot } from "../lib/snapshot";
 import { projectHref, staticDemo } from "../lib/model";
 import type { Notice, Org, Person, Screen, Snapshot, Task } from "../lib/model";
 import { Avatar, Empty, errorText, Modal, type Request } from "./common";
@@ -233,7 +234,7 @@ function WorkspaceBody({
   const base = "orgs/" + org?.id;
   const snapshot = useQuery({
     queryKey: [base, "snapshot"],
-    queryFn: () => request<Snapshot>(base + "/snapshot"),
+    queryFn: () => loadSnapshot(request, base),
     enabled: !!org && !isPublic && screen !== "onboarding",
   });
   const notices = useQuery({
@@ -387,6 +388,18 @@ function WorkspaceBody({
           ? "Project created"
           : "Task created",
     );
+  }
+  async function removeRecord() {
+    if (!editor?.value) return;
+    const { kind, value } = editor;
+    await request(
+      base + (kind === "project" ? "/projects/" : "/tasks/") + value.id,
+      "DELETE",
+    );
+    setEditor(null);
+    if (kind === "project" && value.id === projectId) router.push("/projects");
+    await refresh();
+    notify(kind === "project" ? "Project deleted" : "Task deleted");
   }
   async function bulk(tasks: Task[], status: string) {
     try {
@@ -928,6 +941,9 @@ function WorkspaceBody({
           orgId={org.id}
           demo={demo}
           manage={editor.kind === "project" ? manage : contribute}
+          remove={editor.value && manage ? removeRecord : undefined}
+          userId={user.data.id}
+          moderate={manage}
         />
       )}
       {toastView}

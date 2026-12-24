@@ -2,10 +2,12 @@ package com.nexusflow.core;
 
 import java.net.URI;
 import java.time.Duration;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.auth.credentials.*;
+import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
@@ -52,6 +54,12 @@ class ObjectStorage implements AutoCloseable {
 
     void delete(String key) {
         if (client!=null) client.deleteObject(r->r.bucket(bucket).key(key));
+    }
+
+    // The database row is already gone, so a storage failure only leaves an unreferenced object behind.
+    void discard(String key) {
+        try {delete(key);}
+        catch (SdkException error) {LoggerFactory.getLogger(ObjectStorage.class).warn("Could not delete stored object {}",key,error);}
     }
 
     private synchronized void prepare() {

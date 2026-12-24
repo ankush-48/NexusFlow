@@ -37,6 +37,7 @@ import {
   type Rule,
 } from "../lib/model";
 import {
+  ConfirmButton,
   Avatar,
   Empty,
   errorText,
@@ -616,6 +617,17 @@ export function Workflows({
       setPending(false);
     }
   }
+  async function removeRule(id: string) {
+    try {
+      await request("orgs/" + orgId + "/rules/" + id, "DELETE");
+      setSelected("");
+      setDraft(null);
+      await refresh();
+      notify("Workflow deleted");
+    } catch (error) {
+      notify(errorText(error), true);
+    }
+  }
   const stages = [
     {
       title: "Trigger",
@@ -811,6 +823,14 @@ export function Workflows({
                   >
                     <Check size={16} /> Save workflow
                   </Button>
+                )}
+                {manage && current.id && (
+                  <ConfirmButton
+                    key={current.id}
+                    label="Delete workflow"
+                    confirmLabel="Confirm: delete workflow and its history"
+                    action={() => removeRule(current.id)}
+                  />
                 )}
               </form>
             </>

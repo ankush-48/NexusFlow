@@ -18,4 +18,11 @@ export const deliveriesSchema = z.array(
 );
 export type DomainEvent = z.infer<typeof eventSchema>;
 export const taskChanged = (type: string) =>
-  ["task.created", "task.updated", "task.completed"].includes(type);
+  [
+    "task.created",
+    "task.updated",
+    "task.completed",
+    "task.deleted",
+    "project.deleted",
+    "member.removed",
+  ].includes(type);

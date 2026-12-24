@@ -1,7 +1,7 @@
 "use client";
 
 import { Circle, CircleCheck, CircleDot, Signal, X } from "lucide-react";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { initials, type Person } from "../lib/model";
 import { Button } from "./ui/button";
 
@@ -61,6 +61,43 @@ export function Priority({ value }: { value: string }) {
 }
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
+}
+// Destructive actions take two clicks: the first arms the button, the second runs it.
+export function ConfirmButton({
+  label,
+  confirmLabel,
+  action,
+  className = "ghost",
+  name,
+}: {
+  label: ReactNode;
+  confirmLabel: string;
+  action: () => Promise<unknown>;
+  className?: string;
+  name?: string;
+}) {
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      className={className + (armed ? " danger" : "")}
+      aria-label={armed ? undefined : name}
+      disabled={busy}
+      onBlur={() => setArmed(false)}
+      onClick={async () => {
+        if (!armed) return setArmed(true);
+        setBusy(true);
+        try {
+          await action();
+        } finally {
+          setBusy(false);
+          setArmed(false);
+        }
+      }}
+    >
+      {armed ? confirmLabel : label}
+    </Button>
+  );
 }
 export function Modal({
   title,

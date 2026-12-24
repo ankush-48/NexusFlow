@@ -517,7 +517,97 @@ if (process.env.NEXUS_TEST_ATTACHMENTS === "1") {
     "orgs/" + other + "/tasks/" + task + "/attachments/" + file.id,
     { jar: carol.jar, status: 404 },
   );
+  const attachment = tasks + "/" + task + "/attachments/" + file.id;
+  await request(attachment, { method: "DELETE", jar: bob.jar, status: 403 });
+  await request(attachment, { method: "DELETE", jar: alice.jar, status: 204 });
+  await request(attachment, { jar: alice.jar, status: 404 });
   console.log(
     "PASS authenticated S3-compatible attachment upload, download, and cross-tenant rejection.",
   );
 }
+
+// Cursor paging returns the same tasks, in the same order, as the snapshot.
+const paged = [];
+let cursor = null;
+do {
+  const page = await request(
+    tasks + "?limit=1" + (cursor ? "&cursor=" + cursor : ""),
+    { jar: bob.jar },
+  );
+  paged.push(...page.tasks.map((item) => item.id));
+  cursor = page.nextCursor;
+} while (cursor);
+const snapshot = () => request("orgs/" + org + "/snapshot", { jar: alice.jar });
+assert.deepEqual(paged, (await snapshot()).tasks.map((item) => item.id));
+await request(tasks + "?cursor=nonsense", { jar: bob.jar, status: 400 });
+
+// Removing a member ends their access, unassigns their work and keeps their comments.
+const carolUser = await request("auth/me", { jar: carol.jar });
+const { id: assigned } = await request(tasks, {
+  method: "POST",
+  status: 201,
+  jar: alice.jar,
+  body: { ...taskBody, title: "Assigned task", assignee: carolUser.id },
+});
+const comments = tasks + "/" + assigned + "/comments";
+const kept = await request(comments, {
+  method: "POST",
+  status: 201,
+  jar: carol.jar,
+  body: { body: "Written before leaving" },
+});
+const aliceComment = await request(comments, {
+  method: "POST",
+  status: 201,
+  jar: alice.jar,
+  body: { body: "Owner note" },
+});
+await request(comments + "/" + aliceComment.id, {
+  method: "DELETE",
+  status: 403,
+  jar: carol.jar,
+});
+const members = "orgs/" + org + "/members/";
+await request(members + carolUser.id, { method: "DELETE", status: 403, jar: bob.jar });
+await request(members + user.id, { method: "DELETE", status: 403, jar: alice.jar });
+await request(members + carolUser.id, { method: "DELETE", status: 204, jar: alice.jar });
+await request("orgs/" + org + "/snapshot", { jar: carol.jar, status: 403 });
+const afterRemoval = await snapshot();
+assert.ok(!afterRemoval.team.some((person) => person.id === carolUser.id));
+assert.equal(afterRemoval.tasks.find((item) => item.id === assigned).assignee, null);
+assert.ok((await request(comments, { jar: alice.jar })).some((item) => item.id === kept.id));
+await request(comments + "/" + kept.id, { method: "DELETE", status: 204, jar: alice.jar });
+
+// Deletions are role checked, tenant scoped and cascade.
+await request(tasks + "/" + assigned, { method: "DELETE", status: 403, jar: bob.jar });
+await request("orgs/" + other + "/tasks/" + assigned, {
+  method: "DELETE",
+  status: 404,
+  jar: carol.jar,
+});
+await request(tasks + "/" + assigned, { method: "DELETE", status: 204, jar: alice.jar });
+await request(tasks + "/" + assigned, { method: "DELETE", status: 404, jar: alice.jar });
+const rules = "orgs/" + org + "/rules";
+const { id: unused } = await request(rules, {
+  method: "POST",
+  status: 201,
+  jar: alice.jar,
+  body: {
+    title: "Temporary rule",
+    trigger: "task.created",
+    priority: "Any",
+    message: "Temporary",
+    active: false,
+  },
+});
+await request(rules + "/" + unused, { method: "DELETE", status: 403, jar: bob.jar });
+// Includes any rule that already has execution history.
+for (const rule of (await snapshot()).rules)
+  await request(rules + "/" + rule.id, { method: "DELETE", status: 204, jar: alice.jar });
+assert.equal((await snapshot()).rules.length, 0);
+await request(projects + "/" + project, { method: "DELETE", status: 403, jar: bob.jar });
+await request(projects + "/" + project, { method: "DELETE", status: 204, jar: alice.jar });
+const emptied = await snapshot();
+assert.ok(!emptied.projects.some((item) => item.id === project));
+assert.ok(!emptied.tasks.some((item) => item.projectId === project));
+console.log("PASS task paging, member removal and role-checked cascading deletion.");

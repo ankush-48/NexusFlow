@@ -81,6 +81,28 @@ test("task move, workflow notification, and messaging", async ({ page }) => {
   await expect(page.getByText("End-to-end collaboration check")).toBeVisible();
 });
 
+test("delete a task and remove a member", async ({ page }) => {
+  await page.goto("/projects");
+  await page.getByRole("link", { name: "Workspace onboarding" }).click();
+  await page.getByRole("button", { name: "New task", exact: true }).click();
+  await page.getByLabel("Title", { exact: true }).fill("Temporary task");
+  await page.getByRole("button", { name: "Create task" }).click();
+  const card = page
+    .locator("article.task-card")
+    .filter({ hasText: "Temporary task" });
+  await card.getByRole("button", { name: /Temporary task/ }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Delete task" }).click();
+  await dialog.getByRole("button", { name: "Confirm: delete task" }).click();
+  await expect(card).toHaveCount(0);
+  await page.getByRole("link", { name: "Team", exact: true }).click();
+  await page.getByRole("button", { name: "Remove Sam Rivera" }).click();
+  await page.getByRole("button", { name: "Confirm removal" }).click();
+  await expect(page.getByRole("cell", { name: /sam@orbit/ })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("cell", { name: /sam@orbit/ })).toHaveCount(0);
+});
+
 test("mobile navigation and command palette", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/projects");

@@ -49,6 +49,7 @@ import {
 } from "../lib/model";
 import {
   Avatar,
+  ConfirmButton,
   Empty,
   Field,
   Modal,
@@ -847,6 +848,9 @@ export function RecordEditor({
   orgId,
   manage,
   demo,
+  remove,
+  userId,
+  moderate,
 }: {
   editor: Editor;
   snapshot: Snapshot;
@@ -856,6 +860,9 @@ export function RecordEditor({
   orgId: string;
   manage: boolean;
   demo: boolean;
+  remove?: () => Promise<void>;
+  userId: string;
+  moderate: boolean;
 }) {
   const teams = [
     ...new Set([
@@ -908,6 +915,25 @@ export function RecordEditor({
   const [commentError, setCommentError] = useState("");
   const [posting, setPosting] = useState(false);
   const [saveError, setSaveError] = useState("");
+  async function removeRecord() {
+    setSaveError("");
+    try {
+      await remove?.();
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Delete failed.");
+    }
+  }
+  async function removeComment(id: string) {
+    setCommentError("");
+    try {
+      await request(endpoint + "/" + id, "DELETE");
+      await comments.refetch();
+    } catch (error) {
+      setCommentError(
+        error instanceof Error ? error.message : "Could not delete comment.",
+      );
+    }
+  }
   async function addComment(event: FormEvent) {
     event.preventDefault();
     if (!comment.trim()) return;
@@ -1058,6 +1084,18 @@ export function RecordEditor({
           </p>
         )}
         <div className="form-actions">
+          {remove && (
+            <ConfirmButton
+              className="ghost delete-action"
+              label={"Delete " + editor.kind}
+              confirmLabel={
+                editor.kind === "project"
+                  ? "Confirm: delete project and its tasks"
+                  : "Confirm: delete task"
+              }
+              action={removeRecord}
+            />
+          )}
           <Button onClick={close}>{manage ? "Cancel" : "Close"}</Button>
           {manage && (
             <Button
@@ -1081,6 +1119,8 @@ export function RecordEditor({
           path={"orgs/" + orgId + "/tasks/" + task.id + "/attachments"}
           request={request}
           manage={manage}
+          userId={userId}
+          moderate={moderate}
         />
       )}
       {task && (
@@ -1105,6 +1145,14 @@ export function RecordEditor({
                 <strong>{item.name}</strong>
                 <p>{item.body}</p>
               </div>
+              {manage && (moderate || item.authorId === userId) && (
+                <ConfirmButton
+                  label="Delete"
+                  name={"Delete comment by " + item.name}
+                  confirmLabel="Confirm"
+                  action={() => removeComment(item.id)}
+                />
+              )}
             </div>
           ))}
           {manage && (
