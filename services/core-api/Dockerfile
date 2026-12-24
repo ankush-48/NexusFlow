@@ -6,6 +6,8 @@ COPY src src
 RUN mvn -B -q package -DskipTests
 
 FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
+# Pick up OS security fixes published after the pinned base image.
+RUN apk upgrade --no-cache
 RUN addgroup -S nexusflow && adduser -S nexusflow -G nexusflow
 WORKDIR /app
 COPY --from=build --chown=nexusflow:nexusflow /source/target/core-api-0.1.0.jar app.jar
